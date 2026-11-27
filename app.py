@@ -44,18 +44,24 @@ def preprocess(img, mean, std):
 
 def predict_with_cam(model, x, target=None):
     """Return softmax probs and a Grad-CAM map (224x224, 0..1) for the target class."""
-    x = x.clone().requires_grad_(True)
-    out = model(pixel_values=x, output_hidden_states=True)
-    probs = torch.softmax(out.logits, dim=-1)[0].detach()
-    cls = int(torch.argmax(probs)) if target is None else target
-    maps = [h for h in out.reshaped_hidden_states if h.shape[-1] >= 14]
-    feat = maps[-1] if maps else out.reshaped_hidden_states[-1]   # finest sensible stage (14x14)
-    grad = torch.autograd.grad(out.logits[0, cls], feat)[0]
-    cam = torch.relu((grad.mean(dim=(2, 3), keepdim=True) * feat).sum(1, keepdim=True))
-    cam = torch.nn.functional.interpolate(cam, size=(224, 224), mode="bilinear", align_corners=False)[0, 0]
-    cam = cam.detach().numpy()
-    cam = (cam - cam.min()) / (cam.max() - cam.min() + 1e-8)
-    return probs, cam
+    with torch.enable_grad():
+        x = x.clone().requires_grad_(True)
+        out = model(pixel_values=x, output_hidden_states=True)
+        probs = torch.softmax(out.logits, dim=-1)[0].detach()
+        cls = int(torch.argmax(probs)) if target is None else target
+        try:
+            maps = [h for h in out.reshaped_hidden_states if h.shape[-1] >= 14]
+            feat = maps[-1] if maps else out.reshaped_hidden_states[-1]   # finest sensible stage (14x14)
+            grad = torch.autograd.grad(out.logits[0, cls], feat, retain_graph=True, allow_unused=True)[0]
+            if grad is None:
+                return probs, None
+            cam = torch.relu((grad.mean(dim=(2, 3), keepdim=True) * feat).sum(1, keepdim=True))
+            cam = torch.nn.functional.interpolate(cam, size=(224, 224), mode="bilinear", align_corners=False)[0, 0]
+            cam = cam.detach().numpy()
+            cam = (cam - cam.min()) / (cam.max() - cam.min() + 1e-8)
+            return probs, cam
+        except Exception:
+            return probs, None             # Grad-CAM failed: still return the prediction
 
 
 def circle_regions(crop, cam, label, thresh=0.6, size=512):
@@ -104,11 +110,14 @@ if upload is not None:
         p_not = 1.0 - p_covid                      # Normal + Pneumonia merged
         if p_covid >= 0.5:
             st.subheader(f"Prediction: COVID-19  ({p_covid * 100:.1f}%)")
-            probs_c, cam_c = predict_with_cam(model, x, target=covid_idx)
-            shown, n = circle_regions(crop, cam_c, f"COVID-19 {p_covid * 100:.0f}% - circled = regions driving the prediction")
-            st.image(shown, caption=f"Red circles: {n} region(s) the model relied on most for COVID-19", use_container_width=True)
-            st.info("Circles come from Grad-CAM (model attention), not from a radiologist. "
-                    "They show where the model looked, not confirmed lesions.")
+            _, cam_c = predict_with_cam(model, x, target=covid_idx)
+            if cam_c is None:
+                st.warning("Could not compute the highlighted regions for this image.")
+            else:
+                shown, n = circle_regions(crop, cam_c, f"COVID-19 {p_covid * 100:.0f}% - circled = regions driving the prediction")
+                st.image(shown, caption=f"Red circles: {n} region(s) the model relied on most for COVID-19", use_container_width=True)
+                st.info("Circles come from Grad-CAM (model attention), not from a radiologist. "
+                        "They show where the model looked, not confirmed lesions.")
         else:
             st.subheader(f"Prediction: Not COVID-19  ({p_not * 100:.1f}%)")
             st.success("No COVID-19 regions highlighted.")
