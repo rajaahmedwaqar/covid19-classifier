@@ -1,25 +1,14 @@
-import html, json, os, time
+import html, io, json, os, time
 import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
-import torch
 from PIL import Image, ImageDraw
-from scipy import ndimage as ndi
-from transformers import AutoModelForImageClassification
 
 import ui
 
-MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
+MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model")
 
 st.set_page_config(page_title="Lumen", page_icon="🫁", layout="centered")
-
-
-@st.cache_resource
-def load_model():
-    model = AutoModelForImageClassification.from_pretrained(MODEL_DIR).float().eval()
-    with open(os.path.join(MODEL_DIR, "preprocessor_config.json")) as f:
-        cfg = json.load(f)
-    return model, cfg["image_mean"], cfg["image_std"]
 
 
 def auto_crop(img, margin=80, min_frac=0.30):
@@ -39,6 +28,7 @@ def auto_crop(img, margin=80, min_frac=0.30):
 
 
 def preprocess(img, mean, std):
+    import torch
     crop = auto_crop(img.convert("RGB"))
     arr = np.asarray(crop.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0
     arr = (arr - np.array(mean, dtype=np.float32)) / np.array(std, dtype=np.float32)
@@ -46,12 +36,30 @@ def preprocess(img, mean, std):
 
 
 def predict(model, x):
-    with torch.no_grad():
+    import torch
+    with torch.inference_mode():
         return torch.softmax(model(pixel_values=x).logits, dim=-1)[0]
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def prepare_preview(data):
+    """Decode + resize + encode the uploaded image once, not on every Streamlit rerun."""
+    image = Image.open(io.BytesIO(data))
+    shown = image.convert("RGB")
+    shown.thumbnail((768, 768))
+    return ui.data_uri(shown), image.size
+
+
+def class_labels():
+    """Read the class names from the config file so the page can draw before the model is loaded."""
+    with open(os.path.join(MODEL_DIR, "config.json")) as f:
+        id2label = json.load(f)["id2label"]
+    return [id2label[str(i)] for i in range(len(id2label))]
 
 
 def lung_mask(gray):
     """Lungs = non-saturated regions fully enclosed by the (saturated white) body wall."""
+    from scipy import ndimage as ndi
     sat = ndi.binary_closing(gray >= 235, iterations=2)
     holes = ndi.binary_opening(ndi.binary_fill_holes(sat) & ~sat, iterations=3)
     lab, _ = ndi.label(holes)
@@ -65,6 +73,7 @@ def lung_mask(gray):
 
 def find_opacities(gray, lungs):
     """Bright (white/hazy) patches inside the lungs, ignoring thin vessels."""
+    from scipy import ndimage as ndi
     inner = ndi.binary_erosion(lungs, iterations=3)
     if inner.sum() < 500:
         return np.zeros_like(lungs)
@@ -83,6 +92,7 @@ def find_opacities(gray, lungs):
 
 def highlight_opacities(crop, label="", size=512, banner=True):
     """Tint and outline the white opacities inside the lungs; optionally add a label banner."""
+    from scipy import ndimage as ndi
     img = crop.resize((size, size), Image.BILINEAR).convert("RGB")
     gray = np.asarray(img.convert("L")).astype(np.float32)
     op = find_opacities(gray, lung_mask(gray))
@@ -101,8 +111,7 @@ def highlight_opacities(crop, label="", size=512, banner=True):
 
 st.markdown(ui.GLOBAL_CSS, unsafe_allow_html=True)
 
-model, mean, std = load_model()
-labels = [model.config.id2label[i] for i in range(model.config.num_labels)]
+labels = class_labels()
 ss = st.session_state
 ss.setdefault("res", None)
 ss.setdefault("uk", 0)
@@ -127,23 +136,23 @@ else:
         hero_ph.markdown(ui.hero(0), unsafe_allow_html=True)
     else:
         hero_ph.markdown(ui.hero(1), unsafe_allow_html=True)
-        image = Image.open(upload)
-        shown = image.convert("RGB")
-        shown.thumbnail((768, 768))
-        meta = (html.escape(upload.name), f"{image.size[0]} × {image.size[1]}", max(1, round(upload.size / 1024)))
+        data = upload.getvalue()
+        preview, (w, h) = prepare_preview(data)
+        meta = (html.escape(upload.name), f"{w} × {h}", max(1, round(len(data) / 1024)))
         stage_ph = st.empty()
-        stage_ph.markdown(ui.stage(ui.data_uri(shown), *meta), unsafe_allow_html=True)
+        stage_ph.markdown(ui.stage(preview, *meta), unsafe_allow_html=True)
         if st.button("Analyse scan", type="primary"):
-            hero_ph.markdown(ui.hero(1), unsafe_allow_html=True)
-            stage_ph.markdown(ui.stage(ui.data_uri(shown), *meta, beam=True), unsafe_allow_html=True)
+            stage_ph.markdown(ui.stage(preview, *meta, beam=True), unsafe_allow_html=True)
             t0 = time.time()
-            x, crop = preprocess(image, mean, std)
+            import engine
+            model, mean, std = engine.get_model()      # waits only if the background load is still running
+            x, crop = preprocess(Image.open(io.BytesIO(data)), mean, std)
             probs = predict(model, x)
             p_covid = probs[labels.index("COVID-19")].item()
             covid = p_covid >= 0.5
             square = crop.resize((512, 512), Image.BILINEAR).convert("RGB")
             hl, n = highlight_opacities(crop, banner=False) if covid else (square, 0)
-            time.sleep(max(0.0, 1.8 - (time.time() - t0)))      # let the scan animation play
+            time.sleep(max(0.0, 1.3 - (time.time() - t0)))      # one full sweep of the scan beam
             ss.res = {
                 "orig": ui.data_uri(square), "hl": ui.data_uri(hl), "name": upload.name,
                 "covid": covid, "pct": (p_covid if covid else 1 - p_covid) * 100, "n": n,
@@ -151,3 +160,5 @@ else:
             st.rerun()
 
 st.markdown(ui.FOOTER, unsafe_allow_html=True)
+
+import engine          # starts loading the model in a background thread, after the page is drawn

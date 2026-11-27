@@ -19,7 +19,7 @@ GLOBAL_CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Sora:wght@600;700&display=swap');
 html, body, .stApp { font-family: 'Inter', system-ui, sans-serif; }
 .stApp { background: #070B14; }
-.stApp::before, .stApp::after { content: ""; position: fixed; border-radius: 50%; pointer-events: none; z-index: 0; filter: blur(30px); }
+.stApp::before, .stApp::after { content: ""; position: fixed; border-radius: 50%; pointer-events: none; z-index: 0; will-change: transform; }
 .stApp::before { top: -280px; left: -220px; width: 780px; height: 780px;
   background: radial-gradient(circle, rgba(46,196,182,0.30) 0%, rgba(46,196,182,0) 66%); animation: lm-d1 46s ease-in-out infinite; }
 .stApp::after { top: 160px; right: -300px; width: 880px; height: 880px;
@@ -53,7 +53,7 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stFileUploader"] label p { text-align: center; font-family: 'Sora','Inter',sans-serif; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: #EAF1F7; }
 [data-testid="stFileUploaderDropzone"] { background: rgba(255,255,255,0.05); border: 1.5px dashed rgba(46,196,182,0.55); border-radius: 22px;
   min-height: 230px; padding: 36px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px;
-  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 30px 80px -24px rgba(0,0,0,0.65);
+  box-shadow: 0 30px 80px -24px rgba(0,0,0,0.65);
   transition: transform 300ms cubic-bezier(.22,1,.36,1), border-color 300ms, background 300ms; }
 [data-testid="stFileUploaderDropzone"]:hover { transform: translateY(-3px); border-color: rgba(91,108,255,0.85); background: rgba(255,255,255,0.035); }
 [data-testid="stFileUploaderDropzone"] small, [data-testid="stFileUploaderDropzoneInstructions"] span { color: #8EA0B3; }
@@ -61,8 +61,8 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stFileUploaderFile"] { background: rgba(255,255,255,0.05); border-radius: 12px; }
 
 /* glass + stage */
-.lm-glass { position: relative; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 24px;
-  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 30px 80px -24px rgba(0,0,0,0.65); padding: 24px;
+.lm-glass { position: relative; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); border-radius: 24px;
+  box-shadow: 0 30px 80px -24px rgba(0,0,0,0.65); padding: 24px;
   display: flex; flex-direction: column; gap: 22px; animation: lm-rise 420ms cubic-bezier(.22,1,.36,1) both; }
 .lm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lm-lbl { font-size: 12px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #8EA0B3; margin-right: 6px; }
@@ -159,8 +159,8 @@ FOOTER = ('<div class="lm-foot">Trained on 3 classes: Normal, Pneumonia and COVI
 
 
 RESULT_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Sora:wght@600;700&display=swap" media="print" onload="this.media='all'">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Sora:wght@600;700&display=swap');
 *{box-sizing:border-box}
 html,body{margin:0;background:transparent;color:#EAF1F7;font-family:'Inter',system-ui,sans-serif}
 .res{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:stretch;padding:4px 2px 12px}
@@ -190,8 +190,8 @@ html,body{margin:0;background:transparent;color:#EAF1F7;font-family:'Inter',syst
 .hint{font-size:13px;color:#8EA0B3;text-align:center}
 .nocmp .hl,.nocmp .range,.nocmp .handle,.nocmp .tags,.nocmp .hint{display:none}
 .vwrap{position:relative}
-.vglow{position:absolute;left:12%;right:12%;top:18%;bottom:18%;border-radius:50%;background:__GLOW__;filter:blur(60px);pointer-events:none}
-.verdict{position:relative;height:100%;overflow:hidden;padding:30px 28px 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px;backdrop-filter:blur(18px)}
+.vglow{position:absolute;left:-4%;right:-4%;top:6%;bottom:6%;border-radius:50%;background:radial-gradient(closest-side,__GLOW__,rgba(0,0,0,0));pointer-events:none}
+.verdict{position:relative;height:100%;overflow:hidden;padding:30px 28px 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px}
 .topbar{position:absolute;left:0;right:0;top:0;height:3px;background:__GRAD__}
 .pred{display:flex;align-items:center;gap:10px}
 .dot{width:8px;height:8px;border-radius:50%;background:__DOT__;box-shadow:0 0 12px __DOT__}
@@ -262,7 +262,7 @@ def result_html(orig_uri, hl_uri, fname, covid, pct, n_regions):
                else "No opacity regions highlighted")
     values = {
         "__ORIG__": orig_uri, "__HL__": hl_uri, "__FNAME__": fname, "__PCT__": f"{pct:.1f}",
-        "__VERDICT__": "COVID-19" if covid else "Not COVID-19", "__REGIONS__": regions,
+        "__VERDICT__": "COVID-19" if covid else "No COVID-19", "__REGIONS__": regions,
         "__CMP__": "" if covid else "nocmp", "__G1__": g1, "__G2__": g2,
         "__GRAD__": f"linear-gradient(90deg,{g1} 0%,{g2} 100%)", "__DOT__": g1,
         "__GLOW__": "rgba(255,92,122,0.38)" if covid else "rgba(52,227,165,0.30)",

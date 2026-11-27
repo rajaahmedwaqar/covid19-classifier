@@ -9,3 +9,9 @@ font = "sans serif"
 [client]
 toolbarMode = "minimal"
 showErrorDetails = false
+
+[server]
+fileWatcherType = "none"      # the watcher re-scans thousands of torch/transformers modules after every run
+
+[runner]
+postScriptGC = false          # skip the full garbage collection Streamlit runs after every script run
