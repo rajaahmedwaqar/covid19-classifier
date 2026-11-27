@@ -1,14 +1,17 @@
-import json, os
+import html, json, os, time
 import numpy as np
 import streamlit as st
+import streamlit.components.v1 as components
 import torch
 from PIL import Image, ImageDraw
-from scipy import ndimage
+from scipy import ndimage as ndi
 from transformers import AutoModelForImageClassification
+
+import ui
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
 
-st.set_page_config(page_title="CT Scan Classifier", page_icon="🫁", layout="centered")
+st.set_page_config(page_title="Lumen", page_icon="🫁", layout="centered")
 
 
 @st.cache_resource
@@ -42,84 +45,109 @@ def preprocess(img, mean, std):
     return torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0), crop
 
 
-def predict_with_cam(model, x, target=None):
-    """Return softmax probs and a Grad-CAM map (224x224, 0..1) for the target class."""
-    with torch.enable_grad():
-        x = x.clone().requires_grad_(True)
-        out = model(pixel_values=x, output_hidden_states=True)
-        probs = torch.softmax(out.logits, dim=-1)[0].detach()
-        cls = int(torch.argmax(probs)) if target is None else target
-        try:
-            maps = [h for h in out.reshaped_hidden_states if h.shape[-1] >= 14]
-            feat = maps[-1] if maps else out.reshaped_hidden_states[-1]   # finest sensible stage (14x14)
-            grad = torch.autograd.grad(out.logits[0, cls], feat, retain_graph=True, allow_unused=True)[0]
-            if grad is None:
-                return probs, None
-            cam = torch.relu((grad.mean(dim=(2, 3), keepdim=True) * feat).sum(1, keepdim=True))
-            cam = torch.nn.functional.interpolate(cam, size=(224, 224), mode="bilinear", align_corners=False)[0, 0]
-            cam = cam.detach().numpy()
-            cam = (cam - cam.min()) / (cam.max() - cam.min() + 1e-8)
-            return probs, cam
-        except Exception:
-            return probs, None             # Grad-CAM failed: still return the prediction
+def predict(model, x):
+    with torch.no_grad():
+        return torch.softmax(model(pixel_values=x).logits, dim=-1)[0]
 
 
-def circle_regions(crop, cam, label, thresh=0.6, size=512):
-    """Draw ellipses around the strongest-evidence regions and a text label."""
+def lung_mask(gray):
+    """Lungs = non-saturated regions fully enclosed by the (saturated white) body wall."""
+    sat = ndi.binary_closing(gray >= 235, iterations=2)
+    holes = ndi.binary_opening(ndi.binary_fill_holes(sat) & ~sat, iterations=3)
+    lab, _ = ndi.label(holes)
+    keep = np.zeros_like(holes)
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        comp = lab[sl] == i
+        if comp.sum() >= 0.015 * gray.size:
+            keep[sl] |= comp
+    return ndi.binary_fill_holes(ndi.binary_closing(keep, iterations=8))
+
+
+def find_opacities(gray, lungs):
+    """Bright (white/hazy) patches inside the lungs, ignoring thin vessels."""
+    inner = ndi.binary_erosion(lungs, iterations=3)
+    if inner.sum() < 500:
+        return np.zeros_like(lungs)
+    base = np.median(gray[inner])
+    bright = inner & (gray > max(base + 32, 120))
+    bright = ndi.binary_opening(bright, iterations=2)
+    bright = ndi.binary_dilation(ndi.binary_closing(bright, iterations=4), iterations=2)
+    lab, _ = ndi.label(bright)
+    out = np.zeros_like(bright)
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        comp = lab[sl] == i
+        if comp.sum() >= 0.0015 * gray.size:
+            out[sl] |= comp
+    return out & lungs
+
+
+def highlight_opacities(crop, label="", size=512, banner=True):
+    """Tint and outline the white opacities inside the lungs; optionally add a label banner."""
     img = crop.resize((size, size), Image.BILINEAR).convert("RGB")
-    cam_big = np.asarray(Image.fromarray((cam * 255).astype(np.uint8)).resize((size, size), Image.BILINEAR)) / 255.0
-    m = size // 12
-    cam_big[:m, :] = 0; cam_big[-m:, :] = 0; cam_big[:, :m] = 0; cam_big[:, -m:] = 0  # ignore borders
-    lab, n = ndimage.label(cam_big > thresh)
-    d = ImageDraw.Draw(img)
-    count = 0
-    for sl in ndimage.find_objects(lab)[:8]:
-        y0, y1, x0, x1 = sl[0].start, sl[0].stop, sl[1].start, sl[1].stop
-        if (y1 - y0) * (x1 - x0) < 0.01 * size * size:
-            continue
-        pad = 10
-        d.ellipse([x0 - pad, y0 - pad, x1 + pad, y1 + pad], outline=(255, 40, 40), width=4)
-        count += 1
-    d.rectangle([0, 0, size, 30], fill=(0, 0, 0))
-    d.text((8, 9), label, fill=(255, 255, 255))
-    return img, count
+    gray = np.asarray(img.convert("L")).astype(np.float32)
+    op = find_opacities(gray, lung_mask(gray))
+    arr = np.asarray(img).astype(np.float32)
+    arr[op] = 0.45 * arr[op] + 0.55 * np.array([255, 60, 60], dtype=np.float32)
+    edge = op & ~ndi.binary_erosion(op, iterations=2)
+    arr[edge] = [255, 230, 0]
+    out = Image.fromarray(arr.astype(np.uint8))
+    if banner:
+        d = ImageDraw.Draw(out)
+        d.rectangle([0, 0, size, 30], fill=(0, 0, 0))
+        d.text((8, 9), label, fill=(255, 255, 255))
+    lab, n = ndi.label(op)
+    return out, n
 
 
-st.title("COVID-19 Detection from Chest CT Scans")
-st.write(
-    "A pre-trained transformer (fine-tuned on the COVIDx CT-3A dataset) classifies a "
-    "chest CT slice as **COVID-19**, **Normal** or **Pneumonia**."
-)
-st.warning(
-    "Educational ML prototype for a university course. This is NOT a medical "
-    "diagnosis tool and must not be used for clinical decisions."
-)
+st.markdown(ui.GLOBAL_CSS, unsafe_allow_html=True)
 
 model, mean, std = load_model()
 labels = [model.config.id2label[i] for i in range(model.config.num_labels)]
+ss = st.session_state
+ss.setdefault("res", None)
+ss.setdefault("uk", 0)
 
-upload = st.file_uploader("Upload a chest CT slice (PNG or JPG)", type=["png", "jpg", "jpeg"])
-if upload is not None:
-    image = Image.open(upload)
-    st.image(image, caption="Uploaded image", use_container_width=True)
-    if st.button("Predict", type="primary"):
-        x, crop = preprocess(image, mean, std)
-        probs, cam = predict_with_cam(model, x)
-        covid_idx = labels.index("COVID-19")
-        p_covid = probs[covid_idx].item()
-        p_not = 1.0 - p_covid                      # Normal + Pneumonia merged
-        if p_covid >= 0.5:
-            st.subheader(f"Prediction: COVID-19  ({p_covid * 100:.1f}%)")
-            _, cam_c = predict_with_cam(model, x, target=covid_idx)
-            if cam_c is None:
-                st.warning("Could not compute the highlighted regions for this image.")
-            else:
-                shown, n = circle_regions(crop, cam_c, f"COVID-19 {p_covid * 100:.0f}% - circled = regions driving the prediction")
-                st.image(shown, caption=f"Red circles: {n} region(s) the model relied on most for COVID-19", use_container_width=True)
-                st.info("Circles come from Grad-CAM (model attention), not from a radiologist. "
-                        "They show where the model looked, not confirmed lesions.")
-        else:
-            st.subheader(f"Prediction: Not COVID-19  ({p_not * 100:.1f}%)")
-            st.success("No COVID-19 regions highlighted.")
-        st.caption("The model was trained on 3 classes (Normal, Pneumonia, COVID-19). For this demo, Normal and "
-                   "Pneumonia are grouped as 'Not COVID-19'. Percentage = model confidence, not a probability of disease.")
+hero_ph = st.empty()
+
+if ss.res is not None:
+    r = ss.res
+    hero_ph.markdown(ui.hero(2), unsafe_allow_html=True)
+    block = ui.result_html(r["orig"], r["hl"], html.escape(r["name"]), r["covid"], r["pct"], r["n"])
+    if hasattr(st, "iframe"):
+        st.iframe(block, height="content")
+    else:                                   # older Streamlit
+        components.html(block, height=640, scrolling=False)
+    if st.button("Analyse another scan"):
+        ss.res = None
+        ss.uk += 1
+        st.rerun()
+else:
+    upload = st.file_uploader("Drop a chest CT slice (PNG or JPG)", type=["png", "jpg", "jpeg"], key=f"up{ss.uk}")
+    if upload is None:
+        hero_ph.markdown(ui.hero(0), unsafe_allow_html=True)
+    else:
+        hero_ph.markdown(ui.hero(1), unsafe_allow_html=True)
+        image = Image.open(upload)
+        shown = image.convert("RGB")
+        shown.thumbnail((768, 768))
+        meta = (html.escape(upload.name), f"{image.size[0]} × {image.size[1]}", max(1, round(upload.size / 1024)))
+        stage_ph = st.empty()
+        stage_ph.markdown(ui.stage(ui.data_uri(shown), *meta), unsafe_allow_html=True)
+        if st.button("Analyse scan", type="primary"):
+            hero_ph.markdown(ui.hero(1), unsafe_allow_html=True)
+            stage_ph.markdown(ui.stage(ui.data_uri(shown), *meta, beam=True), unsafe_allow_html=True)
+            t0 = time.time()
+            x, crop = preprocess(image, mean, std)
+            probs = predict(model, x)
+            p_covid = probs[labels.index("COVID-19")].item()
+            covid = p_covid >= 0.5
+            square = crop.resize((512, 512), Image.BILINEAR).convert("RGB")
+            hl, n = highlight_opacities(crop, banner=False) if covid else (square, 0)
+            time.sleep(max(0.0, 1.8 - (time.time() - t0)))      # let the scan animation play
+            ss.res = {
+                "orig": ui.data_uri(square), "hl": ui.data_uri(hl), "name": upload.name,
+                "covid": covid, "pct": (p_covid if covid else 1 - p_covid) * 100, "n": n,
+            }
+            st.rerun()
+
+st.markdown(ui.FOOTER, unsafe_allow_html=True)
