@@ -99,7 +99,7 @@ CSS = """
 JS = r"""
 <script>
 (function(){
-var D = (window.frameElement ? window.parent.document : document);     // works inside the page or a same-origin frame
+var D = __HOST__;           // st.html runs in the app document itself; only our own hidden frame needs the parent
 var W = D.defaultView;
 if (W.__lmDock) return;                                                // already mounted: keep a single dock
 W.__lmDock = true;
@@ -224,10 +224,10 @@ root.addEventListener('keydown', function(e){
 """
 
 
-def dock_html(samples):
+def dock_html(samples, host="document"):
     data = json.dumps(samples)
     css_text = CSS.replace("<style>", "").replace("</style>", "").strip()
-    body = (JS.replace("__DATA__", data).replace("__CSS__", json.dumps(css_text))
+    body = (JS.replace("__HOST__", host).replace("__DATA__", data).replace("__CSS__", json.dumps(css_text))
             .replace("<script>", "", 1).rsplit("</script>", 1)[0])
     # Streamlit's HTML sanitiser mangles scripts that contain HTML-looking strings, so ship the script encoded
     # and let a tiny bootstrap decode and run it.
@@ -246,4 +246,4 @@ def mount(st, samples):
         st.html(html, unsafe_allow_javascript=True)
     except TypeError:                           # older Streamlit without unsafe_allow_javascript
         import streamlit.components.v1 as components
-        components.html(html, height=0)
+        components.html(dock_html(samples, host="window.parent.document"), height=0)
