@@ -103,6 +103,7 @@ var D = (window.frameElement ? window.parent.document : document);     // works 
 var W = D.defaultView;
 if (W.__lmDock) return;                                                // already mounted: keep a single dock
 W.__lmDock = true;
+var cs = D.createElement('style'); cs.id = 'lm-dock-css'; cs.textContent = __CSS__; D.head.appendChild(cs);   // styles live in the SAME document as the dock
 var SAMPLES = __DATA__;
 var reduce = false; try { reduce = W.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
 
@@ -225,13 +226,15 @@ root.addEventListener('keydown', function(e){
 
 def dock_html(samples):
     data = json.dumps(samples)
-    body = JS.replace("__DATA__", data).replace("<script>", "", 1).rsplit("</script>", 1)[0]
+    css_text = CSS.replace("<style>", "").replace("</style>", "").strip()
+    body = (JS.replace("__DATA__", data).replace("__CSS__", json.dumps(css_text))
+            .replace("<script>", "", 1).rsplit("</script>", 1)[0])
     # Streamlit's HTML sanitiser mangles scripts that contain HTML-looking strings, so ship the script encoded
     # and let a tiny bootstrap decode and run it.
     enc = base64.b64encode(body.encode("utf-8")).decode()
     boot = ("<script>(function(){var s=document.createElement('script');"
             "s.textContent=decodeURIComponent(escape(atob('" + enc + "')));document.head.appendChild(s);})();</script>")
-    return CSS + boot + '<div class="lm-dock-marker" style="display:none"></div>'
+    return boot + '<div class="lm-dock-marker" style="display:none"></div>'
 
 
 def mount(st, samples):
