@@ -4,6 +4,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image, ImageDraw
 
+import dock
 import ui
 
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model")
@@ -48,6 +49,11 @@ def prepare_preview(data):
     shown = image.convert("RGB")
     shown.thumbnail((768, 768))
     return ui.data_uri(shown), image.size
+
+
+@st.cache_data(show_spinner=False)
+def get_samples():
+    return dock.load_samples()
 
 
 def class_labels():
@@ -137,7 +143,11 @@ else:
     else:
         hero_ph.markdown(ui.hero(1), unsafe_allow_html=True)
         data = upload.getvalue()
-        preview, (w, h) = prepare_preview(data)
+        try:
+            preview, (w, h) = prepare_preview(data)
+        except Exception:                       # not an image, corrupt, or absurdly large (decompression bomb)
+            st.error("That file could not be read as an image. Please upload a PNG or JPG chest CT slice.")
+            st.stop()
         meta = (html.escape(upload.name), f"{w} × {h}", max(1, round(len(data) / 1024)))
         stage_ph = st.empty()
         stage_ph.markdown(ui.stage(preview, *meta), unsafe_allow_html=True)
@@ -160,5 +170,6 @@ else:
             st.rerun()
 
 st.markdown(ui.FOOTER, unsafe_allow_html=True)
+dock.mount(st, get_samples())          # sample-scan folder (bottom-right)
 
 import engine          # starts loading the model in a background thread, after the page is drawn

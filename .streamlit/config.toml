@@ -11,6 +11,7 @@ toolbarMode = "minimal"
 showErrorDetails = false
 
 [server]
+maxUploadSize = 20           # MB: a CT slice is well under this; limits abuse
 fileWatcherType = "none"      # the watcher re-scans thousands of torch/transformers modules after every run
 
 [runner]
