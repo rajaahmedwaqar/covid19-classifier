@@ -52,7 +52,7 @@ def load_samples():
 
 CSS = """
 <style>
-.lm-dock{position:fixed;right:22px;bottom:22px;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:12px;font-family:'Inter',system-ui,sans-serif;color:#EAF1F7}
+.lm-dock{position:fixed;right:22px;bottom:76px;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:12px;font-family:'Inter',system-ui,sans-serif;color:#EAF1F7}
 .lm-dock.lm-hidden{display:none}
 .lm-folder{position:relative;width:60px;height:60px;border-radius:18px;border:1px solid rgba(255,255,255,.14);background:rgba(16,24,38,.94);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;
   box-shadow:0 14px 40px -10px rgba(0,0,0,.7),0 0 30px -8px rgba(46,196,182,.5);transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s}
@@ -92,7 +92,7 @@ CSS = """
 @keyframes lm-rip{to{transform:scale(16);opacity:0}}
 [data-testid="stElementContainer"]:has(.lm-dock-marker){display:none}
 @media (prefers-reduced-motion:reduce){.lm-card,.lm-tray,.lm-fflap,.lm-fpaper{transition:none}.lm-zone{animation:none}.lm-ripple{display:none}}
-@media (max-width:560px){.lm-dock{right:14px;bottom:14px}.lm-card,.lm-card img{width:calc((92vw - 56px)/3)}.lm-card img{height:calc((92vw - 56px)/3)}}
+@media (max-width:560px){.lm-dock{right:14px;bottom:76px}.lm-card,.lm-card img{width:calc((92vw - 56px)/3)}.lm-card img{height:calc((92vw - 56px)/3)}}
 </style>
 """
 
