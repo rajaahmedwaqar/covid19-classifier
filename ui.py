@@ -162,7 +162,7 @@ RESULT_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><meta name
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Sora:wght@600;700&display=swap" media="print" onload="this.media='all'">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;background:transparent;color:#EAF1F7;font-family:'Inter',system-ui,sans-serif}
+html,body{margin:0;background:transparent;color:#EAF1F7;font-family:'Inter',system-ui,sans-serif;overflow:hidden}
 .res{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:stretch;padding:4px 2px 12px}
 @media(max-width:720px){.res{grid-template-columns:minmax(0,1fr)}}
 .glass{position:relative;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.10);border-radius:24px;box-shadow:0 30px 80px -24px rgba(0,0,0,0.65)}
@@ -190,7 +190,7 @@ html,body{margin:0;background:transparent;color:#EAF1F7;font-family:'Inter',syst
 .hint{font-size:13px;color:#8EA0B3;text-align:center}
 .nocmp .hl,.nocmp .range,.nocmp .handle,.nocmp .tags,.nocmp .hint{display:none}
 .vwrap{position:relative}
-.vglow{position:absolute;left:-4%;right:-4%;top:6%;bottom:6%;border-radius:50%;background:radial-gradient(closest-side,__GLOW__,rgba(0,0,0,0));pointer-events:none}
+.vglow{position:absolute;left:0;right:0;top:6%;bottom:6%;border-radius:50%;background:radial-gradient(closest-side,__GLOW__,rgba(0,0,0,0));pointer-events:none}
 .verdict{position:relative;height:100%;overflow:hidden;padding:30px 28px 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px}
 .topbar{position:absolute;left:0;right:0;top:0;height:3px;background:__GRAD__}
 .pred{display:flex;align-items:center;gap:10px}
