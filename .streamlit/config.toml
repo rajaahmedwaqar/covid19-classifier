@@ -16,3 +16,6 @@ fileWatcherType = "none"      # the watcher re-scans thousands of torch/transfor
 
 [runner]
 postScriptGC = false          # skip the full garbage collection Streamlit runs after every script run
+
+# deploy marker: changing this file makes Streamlit Cloud restart the app (file watcher is off, see app.py)
+# rev 3

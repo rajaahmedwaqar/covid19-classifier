@@ -1,4 +1,4 @@
-import html, io, json, os, time
+import html, importlib, io, json, os, time
 import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
@@ -6,6 +6,19 @@ from PIL import Image, ImageDraw
 
 import dock
 import ui
+
+
+def _hot_reload(*mods):
+    """The file watcher is off (it is slow once torch is loaded), so a running server would keep serving an old
+    copy of ui.py / dock.py after a deploy. Reload them whenever their file on disk has changed."""
+    for m in mods:
+        t = os.path.getmtime(m.__file__)
+        if getattr(m, "__lm_mtime__", None) != t:
+            importlib.reload(m)
+            m.__lm_mtime__ = t
+
+
+_hot_reload(dock, ui)
 
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model")
 
